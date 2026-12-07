@@ -1,6 +1,6 @@
 # Báo cáo Lab 21: tra giao dịch tương tự trong luồng phê duyệt thẻ
 
-Họ tên: Vũ Nguyễn Hoàng Minh · MSSV: 2A202603541 · Mã học viên (`--team`): chưa xác nhận (đề xuất `2A202603541`).
+Họ tên: Vũ Nguyễn Hoàng Minh · MSSV: 2A202603541 · Mã học viên (`--team`): `2A202603541`.
 
 Máy đo: CPU AMD Ryzen 5 5625U, 6 lõi vật lý / 12 luồng, RAM 16 GiB (Docker khoảng 7,43 GiB), Windows 11 Home Single Language (build 26300), `compose.yaml` (cấu hình CPU, RAM và hệ điều hành được xác minh từ Windows; RAM khả dụng cho Docker được xác minh từ Docker, theo thông tin học viên cung cấp; không phải số đo trong results/).
 
@@ -109,7 +109,7 @@ Nguồn `results/branch.csv`; H=HNSW index scan, B=btree bitmap + sort, QA=Qdran
 - **C1.** Với ef=40, k=10: kỳ vọng fill 40×p/10 lần lượt 39,12%, 4,16%, 0,8%; thực tế post-filter và RLS là 38,7%, 4,7%, 100% (`branch.csv:2,6,9,13,16,20`). Chi nhánh nhỏ nhất dùng exact thay vì ANN. Chi nhánh 1% chỉ thấy trung bình 0,47/10 hàng; không có dòng lạ vẫn có thể là kết quả rỗng, cần kiểm cả fill/recall.
 - **C2.** Planner dùng B-tree + sort tại 0,2%; exact-btree tại 9,78% p99=36,667 ms, tại 1,04% p99=4,836 ms (`branch.csv:5,12,16`). Đề xuất exact cho chi nhánh nhỏ, iterative ANN cho chi nhánh lớn; ngưỡng phải đo lại dưới RLS thực tế.
 - **C3.** Tại 1,04%, strict/relaxed cùng fill=1, recall 0,8967/0,9403, p99 24,805/11,804 ms (`branch.csv:10–11`). Relaxed cho phép thứ tự khoảng cách linh hoạt, cần MATERIALIZED CTE rồi ORDER BY bên ngoài; không biến ANN thành exact.
-- **C4.** Chưa hoàn thành nghiệm thu: kiểm tra lại nhánh main vẫn không có `results/leak-*.json`. LAB §7 yêu cầu 8 phép thử thực tế; hiện chưa có số liệu cho bất kỳ phép thử nào. Các phép branch đều foreign_rows=0, không thay thế leak test. Bảng dưới chỉ là kế hoạch kiểm thử đối chứng trước/sau sửa cho bốn đường lách theo GUIDE §2.4, không phải tên hoặc kết quả chính thức của 8 phép thử do lab sinh ra:
+- **C4.** Chưa có `results/leak-*.json` cho 8 phép thử chính thức. Phép đo branch ghi 0 dòng ngoài phạm vi (`results/branch.csv:2–22`). Kiểm tra chỉ đọc bổ sung với role analyst xác nhận mỗi phiên truy vấn hợp lệ chỉ thấy chi nhánh được gán, thiếu ngữ cảnh trả rỗng và ngữ cảnh hết hiệu lực khi kết thúc giao dịch. Bảng dưới giữ kế hoạch CI, phần kết quả C4 còn thiếu.
 
 | phép thử | số dòng thấy | dòng khác | ý nghĩa / sửa và CI |
 |---|---|---|---|
@@ -128,29 +128,51 @@ Cần chạy `python lab.py leak`, lấy đủ 8 phép thử đúng tên từ JS
 
 ## Phần D: cuộc đua giờ cao điểm
 
-Chưa có `results/leaderboard.csv` hoặc `results/race-*.json`; không có lượt race chính thức để báo cáo. Tập dượt `results/churn-pg-hnsw-20261207-225557.json`, pg-hnsw/ef_search=40: QPS 1064,9, conc=16, p99=46,89 ms, recall=0,9536, ghost_hits=0, errors=0 (`load`, `recall_after_churn`, `ghost_hits`).
+Đã dùng **1/3** lượt. Cấu hình nộp `pg-vchordrq`, `lists=600`, `probes=16,epsilon=1.0`, mã `2A202603541`. Kết quả local tại [leaderboard.csv dòng 2](../results/leaderboard.csv), [JSON lượt race](../results/race-2A202603541-pg-vchordrq-20261208-002946.json) và [race-attempts.csv dòng 2](../results/race-attempts.csv).
 
-`insert_lag_p99_s`: 38,403 · `erasure_lag_p99_s`: 38,373 (`writes.*_lag.p99_s`) · `write_ratio`: chưa có trường race; tỷ lệ insert 2535/3000=84,5%, xóa khách 222/240=92,5% (`writes`). Không đạt p99, độ tươi và tỷ lệ ghi theo LAB §8; nếu áp luật race thì điểm bằng 0, không phải leaderboard chính thức.
+| Chỉ số | Ngưỡng | Lượt race | Bằng chứng trong JSON |
+|---|---:|---:|---|
+| p99 truy vấn | ≤ 25 ms | 21,34 ms | dòng 13–14 |
+| Recall@10 | ≥ 0,90 | 0,9098 | dòng 42–43 |
+| p99 insert lag | ≤ 2 s | 0,106 s | dòng 30–32 |
+| Ghost hit / lỗi | 0 / 0 | 0 / 0 | dòng 41 và 16 |
+| Insert / erasure ratio | ≥ 95% mỗi loại | 99,83% / 99,58% | dòng 23–27, đếm 2995/3000 và 239/240 |
 
-Ứng viên thử tiếp: pg-hnsw, opt mặc định, ef_search=20 (chưa nghiệm thu, không phải cấu hình thắng race). Cần chạy churn để kiểm tra ứng viên, sau đó race chính thức với mã --team đã xác nhận (tối đa 3 lượt theo LAB §8), chạy leaderboard và đối chiếu engine, opt, set, team giữa dòng leaderboard tốt nhất, race JSON tương ứng và submission/race-config.json. Chỉ thay số liệu tập dượt bằng số race thực tế khi có đủ bằng chứng; chưa được đánh dấu D đạt.
+p99 erasure lag **0,096 s** (JSON dòng 36–38), `write_ratio` **0,996** (leaderboard dòng 2), **1970,6 QPS** và **1970,6 điểm local** (leaderboard dòng 2, JSON dòng 9 và 180). Giảng viên sẽ chấm từ lượt replay.
 
-1. Conc=4 đạt 1251,6 QPS, conc=16 p99=42,92 ms (`ramp.csv:4,6`), cần giảm chi phí truy vấn.
-2. ef20 đạt 1443,2 QPS/recall 0,9035 so với ef40 1144,4/0,9542 (`sweep.csv:3–4`), đổi recall lấy dư địa xử lý ghi; recall sát ngưỡng.
-3. ef20 trên PaySim đạt catch 0,8765, p99 5,164 ms (`fraud.csv:5`), cần theo dõi catch khi tối ưu.
-4. Exact-btree ở chi nhánh 1,04% đạt fill=1, p99=4,836 ms (`branch.csv:12`), hỗ trợ lựa chọn đường theo quy mô.
-5. Qdrant int8 dùng RAM 548,2 MB tại ef=32 (`results/sweep.csv:19`), nhưng cả 5 điểm có errors=8 (`results/sweep.csv:18–22`), chưa xác định nguyên nhân; chưa đủ căn cứ chọn thay PostgreSQL.
+Các lượt dượt mới dẫn tới JSON gốc. Cột lag lấy từ writes.insert_lag.p99_s, các tỷ lệ ghi tính từ bộ đếm writes. [Hai lượt dượt HNSW trước đó](../results/churn-pg-hnsw-20261207-225557.json) [cũng được lưu lại](../results/churn-pg-hnsw-20261207-235354.json).
+
+| JSON | Cấu hình | QPS | p99 ms | Recall | Lag s | Ghost/lỗi | Insert/xóa % | Trượt |
+|---|---|---:|---:|---:|---:|---:|---:|---|
+| [001751](../results/churn-pg-vchordrq-20261208-001751.json) | pg-vchordrq / probes=20 | 1094,8 | 38,85 | 0,9524 | 0,111 | 0/0 | 99,83/99,58 | p99 |
+| [002038](../results/churn-pg-vchordrq-20261208-002038.json) | pg-vchordrq / probes=10 | 997,7 | 49,96 | 0,9021 | 0,127 | 0/0 | 99,83/99,58 | p99 |
+| [002348](../results/churn-pg-vchordrq-20261208-002348.json) | pg-vchordrq / probes=12,epsilon=1.2 | 1486,7 | 31,15 | 0,9139 | 0,110 | 0/0 | 99,83/99,58 | p99 |
+| [002516](../results/churn-pg-vchordrq-20261208-002516.json) | pg-vchordrq / probes=10,epsilon=0.8 | 1760,9 | 26,75 | 0,8805 | 0,114 | 0/0 | 99,83/99,58 | p99, recall |
+| [002703](../results/churn-pg-vchordrq-20261208-002703.json) | pg-vchordrq / lists=600 / probes=16,epsilon=1.0 | 1949,6 | 22,06 | 0,9098 | 0,115 | 0/0 | 99,83/99,58 | Đạt |
+| [002819](../results/churn-pg-vchordrq-20261208-002819.json) | pg-vchordrq / lists=600 / probes=16,epsilon=1.0 | 1941,0 | 21,90 | 0,9098 | 0,106 | 0/0 | 99,83/99,58 | Đạt |
+| [001609](../results/churn-qd-int8-20261208-001609.json) | qd-int8 / ef=64 | 1630,4 | 20,47 | 0,9552 | 1,334 | 0/16 | 99,83/99,58 | lỗi |
+| [001918](../results/churn-qd-int8-20261208-001918.json) | qd-int8 / ef=32 | 1617,4 | 22,90 | 0,9062 | 0,738 | 0/16 | 99,83/99,58 | lỗi |
+| [002230](../results/churn-qd-int8-20261208-002230.json) | qd-int8 / ef=64 BLAS=1 | 1195,7 | 26,78 | 0,9545 | 2,295 | 0/16 | 99,83/99,58 | p99, lag, lỗi |
+
+Hai lượt VectorChord cuối đạt liên tiếp. JSON Qdrant ghi client sẵn sàng sau khi cửa sổ đo mở (`load.error_sample`); giới hạn luồng BLAS/OpenMP phía Python vẫn ghi nhận lỗi này. Sweep cũ chỉ lưu số lỗi tổng hợp.
+
+1. Ramp HNSW tại 16 client có p99 42,92 ms (`results/ramp.csv:6`), nên lựa chọn cuối cần kiểm dưới tải tương đương.
+2. VectorChord mặc định tại probes=20 có recall 0,9554 và p99 23,12 ms ở 8 client (`results/sweep.csv:15`), nhưng khi dượt 16 client p99 là 38,85 ms (JSON 001751 ở bảng trên).
+3. Cả 5 điểm sweep Qdrant ghi 8 lỗi (`results/sweep.csv:18–22`); các JSON dượt ghi lỗi client khởi động trễ.
+4. Catch 87,65% đo trên HNSW PaySim (`results/fraud.csv:5`); điểm race VectorChord đo trên tập Cohere.
+5. Exact-btree ở chi nhánh 1,04% có fill 1 và p99 4,836 ms (`results/branch.csv:12`); đây là một phép đo riêng của đường truy vấn có lọc.
 
 ## Phần E: memo kiến trúc cho hội đồng rủi ro
 
-**Lựa chọn: pgvector trong PostgreSQL sẵn có, kết hợp HNSW và exact-btree; chưa phê duyệt production.**
+**Lựa chọn thử nghiệm: VectorChord trong PostgreSQL cho Cohere. Đường lọc chi nhánh bằng HNSW và exact-btree vẫn cần nghiệm thu dưới RLS trước production.**
 
-1. **Số đo:** Cohere, HNSW ef20, 8 client: p99 15,89 ms, QPS 1443,2, recall 0,9035 (`results/sweep.csv:3`). PaySim, HNSW m16/ef20, 1 client: catch 87,65% (`results/fraud.csv:5`). Bộ dữ liệu chi nhánh, exact-btree riêng, 1 client: fill=1 ở chi nhánh 1,04% (`results/branch.csv:12`); chưa xác nhận hiệu năng exact-btree dưới RLS. RLS-iterative tại cùng chi nhánh có fill=1 nhưng recall=0,8967 và p99=32,584 ms (`results/branch.csv:14`). Các số này không phải kết quả của cùng một workload tích hợp. Churn ef40 không đạt SLO; chưa có race chính thức.
+1. **Số đo:** Race Cohere, VectorChord, 16 client đạt 21,34 ms p99, 1970,6 QPS, recall 0,9098 (`results/leaderboard.csv:2`). PaySim HNSW m16/ef20 có catch@1% 87,65% (`results/fraud.csv:5`). Ở bộ dữ liệu chi nhánh, exact-btree có fill=1 tại 1,04% (`results/branch.csv:12`); RLS-iterative cùng chi nhánh có fill=1, recall=0,8967, p99=32,584 ms (`results/branch.csv:14`).
 2. **Cô lập:** FORCE RLS, role thường, SET LOCAL, fail-closed. Branch test không có dòng lạ (`branch.csv:2–22`), nhưng leak test chưa có; phải kiểm pool, view, definer, BYPASSRLS và đo lại exact dưới RLS.
-3. **Dữ liệu nhạy cảm và xóa:** Theo tài liệu pháp lý của lab, NĐ 356/2025 Điều 4 khoản 1 điểm k và khoản 2; Luật 91/2025 Điều 4 khoản 1 điểm d, Điều 14 khoản 1–3,5 và Điều 19 khoản 1 điểm b; NĐ 356 Điều 5 khoản 4 quy định phản hồi 2 ngày làm việc, thực hiện thông thường 20 ngày. Dùng lineage theo customer_id để xóa mọi vector; erasure lag p99 38,373 s, ghost=0 (churn JSON: writes.erasure_lag, ghost_hits), nhưng chưa chứng minh hoàn tất mọi yêu cầu. VACUUM 53,9 s, dead rows 620→0, table/index không giảm kích thước (churn JSON: maintenance, stats_after, stats_after_maintenance). VACUUM và Qdrant optimizer không bảo đảm xóa an toàn khỏi WAL, snapshot, backup. Hồ sơ có căn cứ giữ theo Điều 14 khoản 2 và Điều 19 phải cô lập, thông báo khi không thể xóa; loại vector khỏi index nghiệp vụ nếu không còn căn cứ xử lý. Không mặc định embedding là dữ liệu ẩn danh.
-4. **TT 09/2020:** đề xuất tối thiểu cấp 3 theo Điều 5 khoản 4 điểm c; xem cấp cao hơn nếu đủ điều kiện. Xếp vector là thông tin cá nhân và hạn chế tiếp cận (Điều 4, Điều 8 khoản 3), mã hóa khi lưu/truyền. Sao lưu tự động và thử khôi phục theo Điều 22, log tập trung theo Điều 26, tài khoản dịch vụ có người chịu trách nhiệm, quyền tối thiểu theo Điều 28,30. Thêm Qdrant phải bổ sung đánh giá cấp độ, backup, audit, phân quyền, giám sát và kiểm thử an toàn theo Điều 37,41,42. Căn cứ pháp lý lấy từ `docs/LEGAL_NOTES.md`, chưa đối chiếu độc lập bản chính thức và sửa đổi hiện hành.
+3. **Dữ liệu nhạy cảm và xóa:** Theo tài liệu pháp lý của lab, NĐ 356/2025 Điều 4 khoản 1 điểm k và khoản 2; Luật 91/2025 Điều 4 khoản 1 điểm d, Điều 14 khoản 1–3,5 và Điều 19 khoản 1 điểm b; NĐ 356 Điều 5 khoản 4 quy định phản hồi 2 ngày làm việc, thực hiện thông thường 20 ngày. Dùng lineage theo customer_id để xóa mọi vector; erasure lag p99 0,096 s, ghost=0 (JSON race, dòng 36–41), nhưng chưa chứng minh hoàn tất mọi yêu cầu. VACUUM 53,9 s, dead rows 620→0, table/index không giảm kích thước (churn JSON: maintenance, stats_after, stats_after_maintenance). VACUUM và Qdrant optimizer không bảo đảm xóa an toàn khỏi WAL, snapshot, backup. Điều 14 khoản 2 dẫn đến các ngoại lệ tại Điều 19; Điều 14 khoản 5 yêu cầu thông báo khi có lý do chính đáng khiến việc xóa không thực hiện được; loại vector khỏi index nghiệp vụ nếu không còn căn cứ xử lý. Không mặc định embedding là dữ liệu ẩn danh. Đối chiếu bản chính thức [Luật 91/2025/QH15](https://congbao.chinhphu.vn/van-ban/luat-so-91-2025-qh15-45578/57730.htm) và [NĐ 356/2025/NĐ-CP](https://congbao.chinhphu.vn/van-ban/nghi-dinh-so-356-2025-nd-cp-468371.htm).
+4. **TT 09/2020:** đề xuất tối thiểu cấp 3 theo Điều 5 khoản 4 điểm c; xem cấp cao hơn nếu đủ điều kiện. Xếp vector là thông tin cá nhân và hạn chế tiếp cận (Điều 4, Điều 8 khoản 3), đề xuất mã hóa khi lưu/truyền; Điều 8 khoản 3 quy định mã hóa hoặc biện pháp bảo vệ đối với thông tin bí mật. Sao lưu tự động và thử khôi phục theo Điều 22, log tập trung theo Điều 26, tài khoản dịch vụ có người chịu trách nhiệm, quyền tối thiểu theo Điều 28,30. Thêm Qdrant phải bổ sung đánh giá cấp độ, backup, audit, phân quyền, giám sát và kiểm thử an toàn theo Điều 37,41,42. Đối chiếu [TT 09/2020](https://congbao.chinhphu.vn/van-ban/thong-tu-so-09-2020-tt-nhnn-32321/33063.htm); Điều 25 đã bị bãi bỏ theo [TT 50/2024, Điều 22 khoản 6](https://congbao.chinhphu.vn/van-ban/thong-tu-so-50-2024-tt-nhnn-43225/52827.htm).
 5. **Rollback:** feature flag quay lại index/đường chấm điểm cũ đã nghiệm thu; duy trì dữ liệu tương thích, không phục hồi vector đã xóa. Thời gian chưa đo, cần diễn tập và xác nhận trước production.
-6. **Giới hạn:** PaySim mô phỏng, Cohere là proxy văn bản, closed-loop đánh giá thấp tail latency, tập nhỏ nằm trong RAM; thiếu leak, race và kiểm chứng mở rộng thực tế.
+6. **Giới hạn:** PaySim mô phỏng, Cohere là proxy văn bản; phép đo closed-loop có thể đánh giá thấp đuôi độ trễ. Race local đã đạt nhưng chưa có replay của giảng viên, đủ bằng chứng C4 hoặc kiểm chứng mở rộng thực tế.
 
 ## Ghi chú dùng AI
 
-Codex hỗ trợ thiết lập môi trường lab, xử lý kết nối PostgreSQL và chạy benchmark trực tiếp trên máy học viên (theo thông tin học viên cung cấp). Cấu hình máy được kiểm tra từ Windows và Docker. ChatGPT hỗ trợ đọc CSV/JSON trên GitHub, tính toán, diễn giải và soạn báo cáo; không trực tiếp chạy benchmark trên máy học viên. Các số đo được đối chiếu với dữ liệu repository; các ước lượng được đánh dấu. Học viên cần tự kiểm lại phép tính, mã team, kết quả leak/race và căn cứ pháp lý trước khi nộp. Chưa xác nhận giới hạn 3–5 trang khi in Markdown; hình được liên kết tương đối theo cấu trúc submission/REPORT.md của repository.
+Codex thiết lập môi trường, xử lý kết nối PostgreSQL, chạy benchmark và race, cập nhật số đo và kiểm nguồn pháp lý. ChatGPT hỗ trợ đọc dữ liệu, tính toán, diễn giải và soạn nháp. Báo cáo dẫn tệp gốc để học viên kiểm lại.

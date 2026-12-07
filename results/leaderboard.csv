@@ -1,0 +1,2 @@
+ts,team,engine,build,params,qps,p99_ms,recall,ghosts,write_ratio,mem_mb,size_mb,slo_met,failed,score,insert_lag_p99_s,erasure_lag_p99_s
+2026-12-08 00:29:46,2A202603541,pg-vchordrq,lists=600,"probes=16,epsilon=1.0",1970.6,21.34,0.9098,0,0.996,1040.4,403.8,True,,1970.6,0.106,0.096
