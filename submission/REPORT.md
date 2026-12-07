@@ -109,20 +109,22 @@ Nguồn `results/branch.csv`; H=HNSW index scan, B=btree bitmap + sort, QA=Qdran
 - **C1.** Với ef=40, k=10: kỳ vọng fill 40×p/10 lần lượt 39,12%, 4,16%, 0,8%; thực tế post-filter và RLS là 38,7%, 4,7%, 100% (`branch.csv:2,6,9,13,16,20`). Chi nhánh nhỏ nhất dùng exact thay vì ANN. Chi nhánh 1% chỉ thấy trung bình 0,47/10 hàng; không có dòng lạ vẫn có thể là kết quả rỗng, cần kiểm cả fill/recall.
 - **C2.** Planner dùng B-tree + sort tại 0,2%; exact-btree tại 9,78% p99=36,667 ms, tại 1,04% p99=4,836 ms (`branch.csv:5,12,16`). Đề xuất exact cho chi nhánh nhỏ, iterative ANN cho chi nhánh lớn; ngưỡng phải đo lại dưới RLS thực tế.
 - **C3.** Tại 1,04%, strict/relaxed cùng fill=1, recall 0,8967/0,9403, p99 24,805/11,804 ms (`branch.csv:10–11`). Relaxed cho phép thứ tự khoảng cách linh hoạt, cần MATERIALIZED CTE rồi ORDER BY bên ngoài; không biến ANN thành exact.
-- **C4.** Chưa có tệp kết quả chính thức cho 8 phép thử. Kiểm tra chỉ đọc trên PostgreSQL local xác nhận RLS và FORCE RLS đang bật; role analyst không có quyền superuser hoặc BYPASSRLS. Truy vấn được gán chi nhánh chỉ thấy dữ liệu đúng phạm vi ở cả ba chi nhánh. Thiếu ngữ cảnh, sau COMMIT và sau ROLLBACK đều trả rỗng. Số đo branch ghi 0 dòng ngoài phạm vi (`results/branch.csv:2–22`). Bảng dưới ghi kế hoạch CI; chưa có kết quả tái hiện hoặc đối chứng chính thức.
+- **C4.** Cả 8 ca khớp kỳ vọng trong [leak-20261208-005716.json](../results/leak-20261208-005716.json). “Đạt” ở hàng đối chứng hoặc role đặc quyền nghĩa là phép thử quan sát đúng hành vi dự kiến, gồm cả việc thấy dữ liệu ngoài chi nhánh.
 
-| phép thử | số dòng thấy | dòng khác | ý nghĩa / sửa và CI |
-|---|---|---|---|
-| Pool — trước sửa | chưa đo | chưa đo | Dùng lại connection có session context cũ; kiểm tra rò tenant trước |
-| Pool — sau sửa | chưa đo | chưa đo | SET LOCAL trong transaction; tái sử dụng connection giữa hai tenant, xác nhận không giữ context cũ và thiếu context phải fail-closed |
-| View — trước sửa | chưa đo | chưa đo | Gọi view có owner đặc quyền bằng analyst; kiểm tra branch_id |
-| View — sau sửa | chưa đo | chưa đo | security_invoker, quyền tối thiểu; gọi view bằng analyst, xác nhận đủ kết quả hợp lệ và không có dòng lạ |
-| SECURITY DEFINER — trước sửa | chưa đo | chưa đo | Gọi hàm có owner đặc quyền bằng analyst; kiểm tra phạm vi top-k |
-| SECURITY DEFINER — sau sửa | chưa đo | chưa đo | Ưu tiên invoker, thu hồi quyền không cần; kiểm tra tenant và quyền thực thi |
-| BYPASSRLS — trước sửa | chưa đo | chưa đo | Kiểm tra khả năng role đặc quyền đọc chéo chi nhánh |
-| BYPASSRLS — sau sửa | chưa đo | chưa đo | Role ETL riêng; CI xác nhận role ứng dụng không superuser/BYPASSRLS và không thể chuyển role đặc quyền |
+| Phép thử | Chế độ | Dòng thấy | Dòng ngoài chi nhánh | Kỳ vọng ngoài chi nhánh | Kết quả | Dòng JSON |
+|---|---|---:|---:|---|---|---|
+| Analyst đúng phạm vi | Bảo vệ | 1864 | 0 | Không | Đạt | 3–7 |
+| Analyst thiếu ngữ cảnh | Bảo vệ | 0 | 0 | Không | Đạt | 11–15 |
+| Pool giữ ngữ cảnh cũ | Đối chứng | 17605 | 17605 | Có | Đạt | 19–23 |
+| View dùng quyền owner | Đối chứng | 180000 | 178136 | Có | Đạt | 27–31 |
+| View dùng quyền người gọi | Bảo vệ | 1864 | 0 | Không | Đạt | 35–39 |
+| Hàm SECURITY DEFINER | Đối chứng | 10 | 8 | Có | Đạt | 43–47 |
+| Hàm SECURITY INVOKER | Bảo vệ | 2 | 0 | Không | Đạt | 51–55 |
+| Role ETL có BYPASSRLS | Đặc quyền | 180000 | 178136 | Có | Đạt | 59–63 |
 
-Cần chạy `python lab.py leak`, lấy đủ 8 phép thử đúng tên từ JSON, điền số dòng thấy và số dòng khác chi nhánh rồi đối chiếu kỳ vọng từng phép thử. Chưa được đánh dấu C4 đạt.
+**Kiểm thử CI.** Pool dùng ngữ cảnh theo giao dịch; CI kiểm phiên tái sử dụng không còn ngữ cảnh giữa hai yêu cầu. View và hàm phục vụ ứng dụng dùng quyền người gọi; CI xác nhận trả dữ liệu đúng chi nhánh và đủ kết quả hợp lệ. Role BYPASSRLS dành riêng cho ETL; CI xác nhận analyst không có quyền đặc biệt, không thể chuyển sang role đặc quyền và chỉ truy cập đối tượng được cấp.
+
+**Sau kiểm thử.** Đã thu hồi quyền truy cập view và hàm đối chứng còn sót. Kiểm tra catalog xác nhận analyst mất cả hai quyền, không thể chuyển sang role đặc quyền, và FORCE RLS vẫn bật.
 
 - **C5.** Qdrant lọc HNSW khi khớp 17.605 điểm, exact khi khớp 1.864 hoặc 358 điểm; ngưỡng khoảng 2.560 vector (`branch.csv:8,15,22`). Gateway bắt buộc filter branch_id lấy từ JWT đã xác thực, cấm truy cập trực tiếp và kiểm mọi đường đọc; thêm chi phí payload index, vận hành và kiểm soát quyền riêng.
 
@@ -167,12 +169,12 @@ Hai lượt VectorChord cuối đạt liên tiếp. JSON Qdrant ghi client sẵn
 **Lựa chọn thử nghiệm: VectorChord trong PostgreSQL cho Cohere. Đường lọc chi nhánh bằng HNSW và exact-btree vẫn cần nghiệm thu dưới RLS trước production.**
 
 1. **Số đo:** Race Cohere, VectorChord, 16 client đạt 21,34 ms p99, 1970,6 QPS, recall 0,9098 (`results/leaderboard.csv:2`). PaySim HNSW m16/ef20 có catch@1% 87,65% (`results/fraud.csv:5`). Ở bộ dữ liệu chi nhánh, exact-btree có fill=1 tại 1,04% (`results/branch.csv:12`); RLS-iterative cùng chi nhánh có fill=1, recall=0,8967, p99=32,584 ms (`results/branch.csv:14`).
-2. **Cô lập:** Kiểm tra chỉ đọc xác nhận FORCE RLS, role analyst không đặc quyền, truy vấn chỉ thấy chi nhánh được gán và ngữ cảnh hết hiệu lực sau COMMIT/ROLLBACK. Branch test ghi 0 dòng ngoài phạm vi (`results/branch.csv:2–22`). Chưa có kết quả 8 phép thử C4 để kết luận về các đường rò nêu trong kế hoạch CI.
+2. **Cô lập:** Các ca analyst và đối chứng dùng quyền người gọi trả 0 dòng ngoài chi nhánh; ca thiếu ngữ cảnh trả rỗng ([leak-20261208-005716.json](../results/leak-20261208-005716.json), dòng 3–15, 35–39 và 51–55). Các ca đối chứng pool, quyền owner và ETL cho thấy cần giữ ngữ cảnh theo giao dịch, dùng quyền người gọi và tách role ETL. Đã thu hồi quyền truy cập các đối tượng đối chứng sau khi đo; FORCE RLS vẫn bật.
 3. **Dữ liệu nhạy cảm và xóa:** Theo tài liệu pháp lý của lab, NĐ 356/2025 Điều 4 khoản 1 điểm k và khoản 2; Luật 91/2025 Điều 4 khoản 1 điểm d, Điều 14 khoản 1–3,5 và Điều 19 khoản 1 điểm b; NĐ 356 Điều 5 khoản 4 quy định phản hồi 2 ngày làm việc, thực hiện thông thường 20 ngày. Dùng lineage theo customer_id để xóa mọi vector; erasure lag p99 0,096 s, ghost=0 (JSON race, dòng 36–41), nhưng chưa chứng minh hoàn tất mọi yêu cầu. VACUUM 53,9 s, dead rows 620→0, table/index không giảm kích thước (churn JSON: maintenance, stats_after, stats_after_maintenance). VACUUM và Qdrant optimizer không bảo đảm xóa an toàn khỏi WAL, snapshot, backup. Điều 14 khoản 2 dẫn đến các ngoại lệ tại Điều 19; Điều 14 khoản 5 yêu cầu thông báo khi có lý do chính đáng khiến việc xóa không thực hiện được; loại vector khỏi index nghiệp vụ nếu không còn căn cứ xử lý. Không mặc định embedding là dữ liệu ẩn danh. Đối chiếu bản chính thức [Luật 91/2025/QH15](https://congbao.chinhphu.vn/van-ban/luat-so-91-2025-qh15-45578/57730.htm) và [NĐ 356/2025/NĐ-CP](https://congbao.chinhphu.vn/van-ban/nghi-dinh-so-356-2025-nd-cp-468371.htm).
 4. **TT 09/2020:** đề xuất tối thiểu cấp 3 theo Điều 5 khoản 4 điểm c; xem cấp cao hơn nếu đủ điều kiện. Xếp vector là thông tin cá nhân và hạn chế tiếp cận (Điều 4, Điều 8 khoản 3), đề xuất mã hóa khi lưu/truyền; Điều 8 khoản 3 quy định mã hóa hoặc biện pháp bảo vệ đối với thông tin bí mật. Sao lưu tự động và thử khôi phục theo Điều 22, log tập trung theo Điều 26, tài khoản dịch vụ có người chịu trách nhiệm, quyền tối thiểu theo Điều 28,30. Thêm Qdrant phải bổ sung đánh giá cấp độ, backup, audit, phân quyền, giám sát và kiểm thử an toàn theo Điều 37,41,42. Đối chiếu [TT 09/2020](https://congbao.chinhphu.vn/van-ban/thong-tu-so-09-2020-tt-nhnn-32321/33063.htm); Điều 25 đã bị bãi bỏ theo [TT 50/2024, Điều 22 khoản 6](https://congbao.chinhphu.vn/van-ban/thong-tu-so-50-2024-tt-nhnn-43225/52827.htm).
 5. **Rollback:** feature flag quay lại index/đường chấm điểm cũ đã nghiệm thu; duy trì dữ liệu tương thích, không phục hồi vector đã xóa. Thời gian chưa đo, cần diễn tập và xác nhận trước production.
-6. **Giới hạn:** PaySim mô phỏng, Cohere là proxy văn bản; phép đo closed-loop có thể đánh giá thấp đuôi độ trễ. Race local đã đạt nhưng chưa có replay của giảng viên, đủ bằng chứng C4 hoặc kiểm chứng mở rộng thực tế.
+6. **Giới hạn:** PaySim mô phỏng, Cohere là proxy văn bản; phép đo closed-loop có thể đánh giá thấp đuôi độ trễ. Race chưa có replay của giảng viên. C4 chỉ xác nhận các tình huống trên Docker local; chưa có kiểm chứng mở rộng thực tế.
 
 ## Ghi chú dùng AI
 
-Codex thiết lập môi trường, xử lý kết nối PostgreSQL, chạy benchmark và race, cập nhật số đo và kiểm nguồn pháp lý. ChatGPT hỗ trợ đọc dữ liệu, tính toán, diễn giải và soạn nháp. Báo cáo dẫn tệp gốc để học viên kiểm lại.
+Codex thiết lập môi trường, xử lý kết nối PostgreSQL, chạy benchmark và race, kiểm nguồn pháp lý và đối chiếu kết quả C4 do học viên chạy. ChatGPT hỗ trợ đọc dữ liệu, tính toán, diễn giải và soạn nháp. Báo cáo dẫn tệp gốc để học viên kiểm lại.
