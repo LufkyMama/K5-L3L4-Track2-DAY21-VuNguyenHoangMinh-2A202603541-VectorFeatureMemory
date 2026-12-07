@@ -2,7 +2,7 @@
 
 Họ tên: _(điền)_ · MSSV: _(điền)_ · Mã học viên (`--team`): _(điền)_
 
-Máy đo: CPU _(điền)_, số lõi _(điền)_, RAM _(điền)_, hệ điều hành _(điền)_, compose dùng (`compose.yaml` hay thêm `compose.small.yaml`): _(điền)_
+Máy đo: CPU AMD Ryzen 5 5625U, số lõi 6 lõi vật lý / 12 luồng, RAM 16 GiB (Docker nhận khoảng 7,43 GiB), hệ điều hành Windows 11 Home Single Language (build 26300), compose dùng `compose.yaml`.
 
 Quy ước: mọi con số phải có trong `results/`. Ghi đường dẫn tệp và dòng (hoặc tham số) sau mỗi số. 3–5 trang, memo Phần E tối đa 1 trang.
 
